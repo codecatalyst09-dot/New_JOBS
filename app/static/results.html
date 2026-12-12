@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Matching Results — Reach</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="results-header">
+    <div class="results-header-inner">
+      <a href="/" class="wordmark">
+        <span>Reach</span>
+        <span class="wordmark-tag">Agent-Reach</span>
+      </a>
+      <div class="header-actions">
+        <a href="/" class="btn-secondary">Upload Another Resume</a>
+        <a id="export-csv-btn" href="#" class="btn-secondary">Export CSV</a>
+        <a id="export-json-btn" href="#" class="btn-secondary">Export JSON</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="results-main">
+    <section id="results-loader" class="loader-panel" aria-live="polite" hidden>
+      <div class="loader-head">
+        <div class="loader-title-wrap">
+          <span class="spinner" aria-hidden="true"></span>
+          <span id="results-loader-text">Loading matching results…</span>
+        </div>
+        <span id="results-loader-count" class="loader-count">0 / 500</span>
+      </div>
+      <div class="progress-track">
+        <div id="results-loader-progress" class="progress-fill"></div>
+      </div>
+    </section>
+
+    <div id="results-error" class="error-banner" role="alert" hidden></div>
+
+    <div id="results-content" hidden>
+      <section id="resume-card" class="resume-summary-card" hidden>
+        <div class="resume-summary-top">
+          <div>
+            <div class="resume-eyebrow">Extracted Resume Profile</div>
+            <h2 id="resume-exp-heading" class="resume-exp-title"></h2>
+          </div>
+          <span id="resume-filename" class="resume-file-pill"></span>
+        </div>
+        <div id="resume-ranges" class="resume-ranges"></div>
+        <div id="resume-skills" class="resume-skills-row"></div>
+      </section>
+
+      <section class="results-summary">
+        <h1 id="results-query-title" class="results-title">Matching Results</h1>
+        <p id="results-subtitle" class="results-subtitle"></p>
+      </section>
+
+      <div class="controls-bar">
+        <input
+          id="filter-input"
+          class="filter-input"
+          type="search"
+          placeholder="Filter within results…"
+          aria-label="Filter within scraped results"
+        />
+        <div class="header-actions">
+          <button id="toggle-all-btn" class="btn-secondary" type="button">Show all</button>
+        </div>
+      </div>
+
+      <div id="platform-tabs" class="platform-tabs" role="tablist" aria-label="Filter by platform"></div>
+
+      <details id="coverage-box" class="coverage-box">
+        <summary id="coverage-summary">Platform scrape breakdown</summary>
+        <div id="coverage-grid" class="coverage-grid"></div>
+      </details>
+
+      <section id="connect-banner" class="connect-banner" hidden>
+        <div class="connect-copy">
+          <strong>Want live LinkedIn Jobs, X, and Reddit results?</strong>
+          <span id="connect-hint">Sign in once in the Agent-Reach browser window (we never store passwords), then re-run live search.</span>
+        </div>
+        <div class="header-actions">
+          <button type="button" class="btn-secondary connect-btn" data-connect="linkedin">Connect LinkedIn</button>
+          <button type="button" class="btn-secondary connect-btn" data-connect="twitter">Connect X</button>
+          <button type="button" class="btn-secondary connect-btn" data-connect="reddit">Connect Reddit</button>
+          <button id="rerun-live-btn" type="button" class="search-btn">Re-run Live Search</button>
+        </div>
+      </section>
+
+      <section id="results-list" class="results-list"></section>
+
+      <div id="pagination-bar" class="pagination-bar">
+        <span id="pagination-info" class="pagination-info"></span>
+        <div class="header-actions">
+          <button id="prev-page-btn" class="btn-secondary" type="button">Previous</button>
+          <button id="next-page-btn" class="btn-secondary" type="button">Next</button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,26 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "version": 2,
+  "functions": {
+    "api/index.py": {
+      "maxDuration": 300,
+      "includeFiles": "{app/**,vendor/Agent-Reach/agent_reach/**}"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/api/index.py"
+    }
+  ],
+  "crons": [
+    {
+      "path": "/api/cron/digest?slot=morning_10am_ist",
+      "schedule": "30 4 * * *"
+    },
+    {
+      "path": "/api/cron/digest?slot=evening_10pm_ist",
+      "schedule": "30 16 * * *"
+    }
+  ]
+}

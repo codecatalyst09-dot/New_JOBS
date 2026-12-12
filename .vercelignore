@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.pyc
+data/
+.env
+vendor/Agent-Reach/.git/
+vendor/Agent-Reach/tests/
+vendor/Agent-Reach/docs/
+tests/

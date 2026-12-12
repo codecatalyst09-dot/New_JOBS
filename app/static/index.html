@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Reach — Resume Opportunity Finder</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="home-shell">
+    <header class="topbar">
+      <a href="/" class="wordmark">
+        <span>Reach</span>
+        <span class="wordmark-tag">Agent-Reach</span>
+      </a>
+    </header>
+
+    <main class="home-center">
+      <h1 class="home-heading">Upload your resume to find matching opportunities.</h1>
+      <p class="home-sub">
+        PDF only. We extract your skills and total years of experience, then search <strong>LinkedIn</strong>, <strong>Indeed</strong>, <strong>Workday</strong>, <strong>Glassdoor</strong>, <strong>X</strong>, and <strong>Reddit</strong> for active openings from the <strong>past 1 week</strong>.
+      </p>
+
+      <form id="upload-form" class="upload-form" novalidate>
+        <label id="dropzone" class="dropzone" for="resume-input">
+          <input
+            id="resume-input"
+            class="file-input-hidden"
+            type="file"
+            name="file"
+            accept=".pdf,application/pdf"
+            required
+          />
+          <span class="dropzone-icon" aria-hidden="true">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+              <polyline points="14 2 14 8 20 8"/>
+              <line x1="12" y1="18" x2="12" y2="12"/>
+              <polyline points="9 15 12 12 15 15"/>
+            </svg>
+          </span>
+          <span id="file-label" class="dropzone-title">Choose a PDF resume or drop it here</span>
+          <span id="file-meta" class="dropzone-hint">PDF format only · max 10 MB</span>
+        </label>
+
+        <button id="upload-btn" class="search-btn upload-submit" type="submit" disabled>
+          Find Best Matches
+        </button>
+      </form>
+
+      <section id="loader-panel" class="loader-panel" aria-live="polite" hidden>
+        <div class="loader-head">
+          <div class="loader-title-wrap">
+            <span class="spinner" aria-hidden="true"></span>
+            <span id="loader-status-text">Reading PDF resume…</span>
+          </div>
+          <span id="loader-count" class="loader-count">0 / 500</span>
+        </div>
+        <div class="progress-track">
+          <div id="loader-progress" class="progress-fill"></div>
+        </div>
+        <div class="loader-meta">
+          <span id="loader-platforms">Extracting skills & total experience</span>
+          <span id="loader-elapsed">0.0s</span>
+        </div>
+      </section>
+
+      <div id="error-banner" class="error-banner" role="alert" hidden></div>
+    </main>
+
+    <footer class="home-footer">
+      <span>Powered by Panniantong/Agent-Reach</span>
+      <span>Window: Max past 1 week (7 days) · LinkedIn, Indeed, Workday, Glassdoor, X, Reddit</span>
+    </footer>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

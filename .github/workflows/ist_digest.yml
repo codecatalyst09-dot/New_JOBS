@@ -1,0 +1,17 @@
+name: IST 10 AM & 10 PM Job Digest
+
+on:
+  schedule:
+    # 04:30 UTC = 10:00 AM IST | 16:30 UTC = 10:00 PM IST
+    - cron: '30 4 * * *'
+    - cron: '30 16 * * *'
+  workflow_dispatch:
+
+jobs:
+  trigger-digest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Vercel IST Digest Endpoint
+        run: |
+          curl --fail -X GET "${{ secrets.VERCEL_APP_URL }}/api/cron/digest?slot=github_ist" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}"
