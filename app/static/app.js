@@ -164,6 +164,17 @@
         if (!res.ok) {
           throw new Error(data.detail || "Unable to parse resume PDF.");
         }
+        if (data.status === "done" && Array.isArray(data.results)) {
+          try {
+            sessionStorage.setItem(`reach_job_${data.job_id}`, JSON.stringify(data));
+          } catch {
+            // ignore storage quota errors
+          }
+          loaderProgress.style.width = "100%";
+          stopLoader();
+          window.location.href = `/results?job=${encodeURIComponent(data.job_id)}`;
+          return;
+        }
         pollJob(data.job_id, data.resume_profile);
       } catch (err) {
         showError(err.message || "Could not process resume PDF.");
@@ -458,11 +469,21 @@
       exportJsonBtn.href = `/api/search/${encodeURIComponent(jobId)}/export?format=json`;
 
       try {
+        let data = null;
         const res = await fetch(`/api/search/${encodeURIComponent(jobId)}?include_results=true`);
-        if (!res.ok) {
-          throw new Error("Search job not found or expired.");
+        if (res.ok) {
+          data = await res.json();
+        } else {
+          try {
+            const cached = sessionStorage.getItem(`reach_job_${jobId}`);
+            if (cached) data = JSON.parse(cached);
+          } catch {
+            // ignore
+          }
+          if (!data) {
+            throw new Error("Search job not found or expired.");
+          }
         }
-        const data = await res.json();
 
         if (data.status === "running") {
           resultsLoader.hidden = false;

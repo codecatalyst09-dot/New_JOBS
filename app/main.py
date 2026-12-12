@@ -136,6 +136,7 @@ async def upload_resume(file: UploadFile = File(...)) -> Dict[str, Any]:
 
     if os.environ.get("VERCEL"):
         _run_job_and_persist(job)
+        return _serialize_job(job, include_results=True)
     else:
         threading.Thread(target=_run_job_and_persist, args=(job,), daemon=True).start()
 
