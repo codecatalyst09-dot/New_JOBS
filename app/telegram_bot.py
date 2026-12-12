@@ -49,9 +49,25 @@ def _allowed_user_ids() -> set[int]:
     return ids
 
 
+def _tg_request(http_method: str, url: str, **kwargs: Any) -> requests.Response:
+    """Execute a Telegram HTTP call with automatic retry on transient TCP resets."""
+    headers = dict(kwargs.pop("headers", {}) or {})
+    headers.setdefault("Connection", "close")
+    last_exc: Optional[Exception] = None
+    for attempt in range(3):
+        try:
+            return requests.request(http_method, url, headers=headers, **kwargs)
+        except (requests.ConnectionError, requests.Timeout) as exc:
+            last_exc = exc
+            if attempt < 2:
+                time.sleep(0.5 * (attempt + 1))
+    assert last_exc is not None
+    raise last_exc
+
+
 def _tg_call(method: str, *, json_body: Optional[dict] = None, timeout: float = 20.0) -> dict:
     url = f"{_TG_API_BASE}/bot{_bot_token()}/{method}"
-    resp = requests.post(url, json=json_body or {}, timeout=timeout)
+    resp = _tg_request("POST", url, json=json_body or {}, timeout=timeout)
     data = resp.json()
     if not data.get("ok"):
         raise RuntimeError(f"Telegram API {method} failed: {data}")
@@ -109,7 +125,8 @@ def tg_send_document(
     caption: str = "",
 ) -> None:
     url = f"{_TG_API_BASE}/bot{_bot_token()}/sendDocument"
-    resp = requests.post(
+    resp = _tg_request(
+        "POST",
         url,
         data={"chat_id": str(chat_id), "caption": caption[:1024], "parse_mode": "HTML"},
         files={"document": (filename, file_bytes, "text/csv")},
@@ -126,7 +143,7 @@ def tg_download_file(file_id: str) -> bytes:
     if not file_path:
         raise RuntimeError("Telegram did not return a file_path.")
     dl_url = f"{_TG_API_BASE}/file/bot{_bot_token()}/{file_path}"
-    resp = requests.get(dl_url, timeout=30.0)
+    resp = _tg_request("GET", dl_url, timeout=30.0)
     resp.raise_for_status()
     return resp.content
 
@@ -348,18 +365,27 @@ def handle_telegram_update(update: Dict[str, Any]) -> Dict[str, Any]:
             tg_send_message(int(chat_id), "⚠️ PDF exceeds the 10 MB limit. Please upload a smaller PDF.")
             return {"ok": True, "rejected": "too_large"}
 
-        loader_id = tg_send_message(
-            int(chat_id),
-            "⏳ Reading your PDF resume, totaling experience, and searching active jobs from the past 7 days…",
-        )
+        loader_id: Optional[int] = None
+        try:
+            loader_id = tg_send_message(
+                int(chat_id),
+                "⏳ Reading your PDF resume, totaling experience, and searching active jobs from the past 7 days…",
+            )
+        except Exception:
+            loader_id = None
+
+        stage = "downloading PDF"
         try:
             pdf_bytes = tg_download_file(doc["file_id"])
+            stage = "parsing PDF"
             profile = asdict(parse_resume_pdf(pdf_bytes, fname))
             upsert_subscriber_resume(int(chat_id), int(user_id), username, profile)
+            stage = "scraping job portals"
             job = _execute_scrape_for_profile(profile)
             # Mark delivered URLs as seen so 10 AM / 10 PM IST alerts only notify on new jobs
             filter_unseen_and_mark_sent(int(chat_id), job.results, mark_sent=True)
             tg_delete_message(int(chat_id), loader_id)
+            stage = "sending results"
             _deliver_results_to_chat(
                 int(chat_id),
                 profile,
@@ -370,7 +396,13 @@ def handle_telegram_update(update: Dict[str, Any]) -> Dict[str, Any]:
             )
         except Exception as exc:
             tg_delete_message(int(chat_id), loader_id)
-            tg_send_message(int(chat_id), f"❌ Failed to process resume: <code>{html.escape(str(exc)[:300])}</code>")
+            try:
+                tg_send_message(
+                    int(chat_id),
+                    f"❌ Failed while {stage}: <code>{html.escape(str(exc)[:300])}</code>",
+                )
+            except Exception:
+                pass
         return {"ok": True, "handled": "resume_pdf"}
 
     cmd = text.split()[0].lower() if text.startswith("/") else ""
