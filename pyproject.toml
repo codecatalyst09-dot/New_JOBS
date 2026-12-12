@@ -1,19 +1,22 @@
 [project]
 name = "lead-agent-search"
 version = "0.1.0"
-description = "Multi-platform web scraping search interface powered by Panniantong/Agent-Reach"
+description = "Resume matcher and Telegram job bot powered by Panniantong/Agent-Reach"
 requires-python = ">=3.10"
 dependencies = [
     "fastapi>=0.115.0",
     "uvicorn[standard]>=0.32.0",
     "pydantic>=2.9.0",
     "python-multipart>=0.0.9",
+    "python-dotenv>=1.0.0",
     "pypdf>=5.0.0",
     "requests>=2.28",
-    "loguru>=0.7",
     "pyyaml>=6.0",
-    "yt-dlp[default]==2026.8.19",
+    "loguru>=0.7",
 ]
+
+[tool.vercel]
+entrypoint = "app.main:app"
 
 [build-system]
 requires = ["hatchling"]
