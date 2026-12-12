@@ -377,28 +377,31 @@ def _score_relevance(
         ):
             matched.append(skill)
 
-    score = len(matched) * 20
-    for role in resume_profile.get("role_hints", []):
-        if role.lower() in hay:
-            score += 18
-    if any(seg in url.lower() for seg in ("/jobs/view/", "/job-listings-", "/viewjob", "/job/", "/job-listing/")):
+    score = min(55, len(matched) * 12)
+    if any(role.lower() in hay for role in resume_profile.get("role_hints", [])):
         score += 15
-    if _HIRING_SIGNAL_RE.search(hay):
+    if any(seg in url.lower() for seg in ("/jobs/view/", "/job-listings-", "/viewjob", "/job/", "/job-listing/")):
         score += 10
+    if _HIRING_SIGNAL_RE.search(hay):
+        score += 5
 
     cand_years = float(resume_profile.get("total_years") or 0.0)
     if cand_years < 2.5:
-        if _SENIORITY_MISMATCH_RE.search(title):
-            score -= 30
         req_years = [int(m.group(1)) for m in _EXP_REQ_RE.finditer(f"{title} {snippet[:300]} {url}")]
-        if any(y >= 4 for y in req_years):
-            score -= 35
+        if _SENIORITY_MISMATCH_RE.search(title):
+            score -= 25
+        elif any(y >= 4 for y in req_years):
+            score -= 25
         elif any(0 <= y <= 3 for y in req_years) or re.search(
             r"\b(?:junior|entry|associate|fresher|0-2|0 to 2|1-3|1 to 3)\b", hay, re.IGNORECASE
         ):
-            score += 18
+            score += 15
+        else:
+            score += 8
+    else:
+        score += 15
 
-    return max(0, score), matched[:10]
+    return max(0, min(100, score)), matched[:10]
 
 
 def _format_item(

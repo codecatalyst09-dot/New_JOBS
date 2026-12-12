@@ -296,7 +296,7 @@
           const numStr = String(item.index || "").padStart(3, "0");
           const matched = item.matched_skills || [];
           const scoreBadge = item.match_score > 0
-            ? `<span class="result-num">Score ${item.match_score}</span>`
+            ? `<span class="result-num">Score ${Math.min(100, item.match_score)}/100</span>`
             : "";
           const matchedHtml = matched.length
             ? `<div class="matched-skills-line"><span>Matches:</span>${matched

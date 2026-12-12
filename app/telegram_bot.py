@@ -163,41 +163,68 @@ def build_results_csv(results: List[Dict[str, Any]]) -> bytes:
     return buf.getvalue().encode("utf-8-sig")
 
 
-def format_profile_summary(profile: Dict[str, Any], total_found: int, header: str) -> str:
-    skills = ", ".join(profile.get("skills", [])[:12]) or "General"
-    roles = ", ".join(profile.get("role_hints", [])) or "Software / Tech"
+def format_profile_summary(
+    profile: Dict[str, Any],
+    total_found: int,
+    header: str,
+    *,
+    platforms: Optional[List[Dict[str, Any]]] = None,
+    include_alert_note: bool = True,
+) -> str:
+    skills_list = profile.get("skills", [])[:10]
+    skills_chips = " · ".join(f"<code>{html.escape(s)}</code>" for s in skills_list) or "<i>General</i>"
+    roles = " · ".join(profile.get("role_hints", [])) or "Software / Tech"
     exp = html.escape(str(profile.get("experience_display") or "0 yrs"))
     level = html.escape(str(profile.get("experience_level") or ""))
     fname = html.escape(str(profile.get("filename") or "resume.pdf"))
-    return (
-        f"<b>{html.escape(header)}</b>\n"
-        f"📄 <b>Resume:</b> <code>{fname}</code>\n"
-        f"💼 <b>Total Experience:</b> {exp} ({level})\n"
-        f"🎯 <b>Roles:</b> {html.escape(roles)}\n"
-        f"🛠 <b>Top Skills:</b> {html.escape(skills)}\n"
-        f"🔎 <b>Active Jobs Found (Past 7 Days):</b> <b>{total_found}</b>"
-    )
+
+    lines = [
+        f"<b>✨ {html.escape(header)}</b>",
+        "━━━━━━━━━━━━━━━━━━━━",
+        f"📄 <b>Resume:</b> <code>{fname}</code>",
+        f"💼 <b>Experience:</b> <b>{exp}</b> <i>({level})</i>",
+        f"🎯 <b>Roles:</b> {html.escape(roles)}",
+        f"🛠 <b>Top Skills:</b> {skills_chips}",
+        "━━━━━━━━━━━━━━━━━━━━",
+        f"🔎 <b>{total_found} Active Jobs Found</b> <i>(Past 7 days)</i>",
+    ]
+    if platforms:
+        counts = [
+            f"{html.escape(str(p.get('label') or p.get('platform')))} ({p.get('count', 0)})"
+            for p in platforms
+            if p.get("count", 0) > 0
+        ]
+        if counts:
+            lines.append("📊 " + " · ".join(counts))
+    if include_alert_note:
+        lines.append("🔔 <i>Daily 10:00 AM &amp; 10:00 PM IST alerts start tomorrow</i>")
+    return "\n".join(lines)
 
 
-def format_top_10_message(results: List[Dict[str, Any]], *, heading: str = "Top 10 Matching Active Jobs") -> str:
+def format_top_10_message(results: List[Dict[str, Any]], *, heading: str = "Top 10 Active Job Matches") -> str:
     if not results:
         return "No active matching job openings were found in the past 7 days."
 
     top = results[:10]
-    lines = [f"<b>{html.escape(heading)}</b>\n"]
+    lines = [
+        f"<b>🏆 {html.escape(heading)}</b>",
+        "<i>Ranked by skill &amp; experience fit (0–100)</i>\n",
+    ]
     for idx, item in enumerate(top, start=1):
-        title = html.escape((item.get("title") or "Job Opening")[:110])
+        title = html.escape((item.get("title") or "Job Opening")[:105])
         url = html.escape(item.get("url") or "")
         platform = html.escape(item.get("platform_label") or item.get("platform") or "")
-        score = int(item.get("match_score") or 0)
+        score = min(100, max(0, int(item.get("match_score") or 0)))
+        dot = "🟢" if score >= 80 else ("🟡" if score >= 55 else "⚪")
         pub = html.escape(str(item.get("published_at") or "")[:10])
-        matched = ", ".join(item.get("matched_skills") or [])
-        skills_line = f"\n   <i>Skills:</i> {html.escape(matched)}" if matched else ""
-        date_part = f" · {pub}" if pub else ""
-        link_line = f'<a href="{url}">{title}</a>' if url else title
+        matched = item.get("matched_skills") or []
+        skill_chips = ", ".join(f"<code>{html.escape(s)}</code>" for s in matched[:6])
+        skills_line = f"\n     <i>Matched:</i> {skill_chips}" if skill_chips else ""
+        date_part = f" · 📅 {pub}" if pub else ""
+        link_line = f'<a href="{url}"><b>{title}</b></a>' if url else f"<b>{title}</b>"
         lines.append(
-            f"<b>{idx}.</b> {link_line}\n"
-            f"   [{platform}{date_part} · Score {score}]{skills_line}"
+            f"<b>{idx:02d}.</b> {link_line}\n"
+            f"     {dot} <b>{score}/100</b> · {platform}{date_part}{skills_line}"
         )
     return "\n\n".join(lines)
 
@@ -246,16 +273,27 @@ def _deliver_results_to_chat(
     profile: Dict[str, Any],
     results: List[Dict[str, Any]],
     *,
+    platforms: Optional[List[Dict[str, Any]]] = None,
     summary_header: str,
     top_heading: str,
     csv_prefix: str = "matching-jobs",
+    include_alert_note: bool = True,
 ) -> None:
-    tg_send_message(chat_id, format_profile_summary(profile, len(results), summary_header))
+    tg_send_message(
+        chat_id,
+        format_profile_summary(
+            profile,
+            len(results),
+            summary_header,
+            platforms=platforms,
+            include_alert_note=include_alert_note,
+        ),
+    )
     if not results:
         tg_send_message(
             chat_id,
             "No new active job openings found in the past 7 days right now. "
-            "Your resume is saved and I will alert you at 10:00 AM & 10:00 PM IST when new roles appear.",
+            "Your resume is saved and I will alert you at 10:00 AM & 10:00 PM IST starting tomorrow.",
         )
         return
 
@@ -266,7 +304,7 @@ def _deliver_results_to_chat(
         chat_id,
         f"{csv_prefix}-{stamp}.csv",
         csv_bytes,
-        caption=f"📎 Full CSV attached ({len(results)} active jobs from the past 7 days).",
+        caption=f"📎 <b>Full Job Export ({len(results)} active jobs)</b> — open in Excel or Google Sheets to filter all matches.",
     )
 
 
@@ -326,7 +364,8 @@ def handle_telegram_update(update: Dict[str, Any]) -> Dict[str, Any]:
                 int(chat_id),
                 profile,
                 job.results,
-                summary_header="Resume Analyzed — Daily 10 AM / 10 PM IST Alerts Start Tomorrow",
+                platforms=[asdict(p) for p in job.platforms.values()],
+                summary_header="Resume Profile Analyzed",
                 top_heading="Top 10 Active Job Matches (Past 7 Days)",
             )
         except Exception as exc:
@@ -363,7 +402,7 @@ def handle_telegram_update(update: Dict[str, Any]) -> Dict[str, Any]:
         )
         tg_send_message(
             int(chat_id),
-            format_profile_summary(prof, 0, "Saved Resume Status")
+            format_profile_summary(prof, 0, "Saved Resume Status", include_alert_note=False)
             + f"\n🔔 <b>Alerts:</b> {alerts_str}\n🕒 <b>Last Digest:</b> {last_str}",
         )
         return {"ok": True, "handled": "status"}
@@ -398,8 +437,10 @@ def handle_telegram_update(update: Dict[str, Any]) -> Dict[str, Any]:
                 int(chat_id),
                 profile,
                 job.results,
+                platforms=[asdict(p) for p in job.platforms.values()],
                 summary_header="Latest Active Job Search",
                 top_heading="Top 10 Active Job Matches (Past 7 Days)",
+                include_alert_note=False,
             )
         except Exception as exc:
             tg_delete_message(int(chat_id), loader_id)
@@ -442,9 +483,11 @@ def run_ist_digest(slot: str = "scheduled") -> Dict[str, Any]:
                     chat_id,
                     profile,
                     new_results,
+                    platforms=[asdict(p) for p in job.platforms.values()],
                     summary_header=f"IST Job Digest ({now_ist})",
                     top_heading=f"Top {min(10, len(new_results))} New Active Jobs",
                     csv_prefix=f"ist-digest-{slot}",
+                    include_alert_note=False,
                 )
             else:
                 tg_send_message(
