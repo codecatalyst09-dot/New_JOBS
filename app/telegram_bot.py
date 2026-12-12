@@ -40,6 +40,8 @@ def _bot_token() -> str:
 
 
 def _allowed_user_ids() -> set[int]:
+    if os.environ.get("RESTRICT_TELEGRAM_USERS", "").strip().lower() != "true":
+        return set()
     raw = (os.environ.get("ALLOWED_TELEGRAM_USER_IDS") or "").strip()
     ids: set[int] = set()
     for part in raw.split(","):

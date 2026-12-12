@@ -311,4 +311,5 @@ def health() -> Dict[str, Any]:
         "storage": "sqlite",
         "db_path": str(get_sqlite_path()),
         "telegram_configured": bool((os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()),
+        "telegram_public": os.environ.get("RESTRICT_TELEGRAM_USERS", "").strip().lower() != "true",
     }
