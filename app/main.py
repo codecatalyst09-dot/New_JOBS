@@ -22,6 +22,7 @@ from fastapi.staticfiles import StaticFiles
 
 load_dotenv()
 
+from app.llm_matcher import detect_llm_config, enrich_resume_profile_with_llm  # noqa: E402
 from app.resume_parser import parse_resume_pdf  # noqa: E402
 from app.scraper import ScrapeJob, TARGET_RESULTS, clear_login_cooldown, run_scrape_job  # noqa: E402
 from app.storage import get_sqlite_path, init_storage, load_job_payload, save_job_payload  # noqa: E402
@@ -58,10 +59,15 @@ def _serialize_job(job: ScrapeJob, *, include_results: bool = True) -> Dict[str,
         elapsed = round((job.finished_at or time.time()) - job.created_at, 2)
         platforms = [asdict(p) for p in job.platforms.values()]
         done_count = sum(1 for p in platforms if p["status"] in {"ok", "empty", "error"})
+        public_profile = (
+            {k: v for k, v in job.resume_profile.items() if k != "raw_text"}
+            if job.resume_profile
+            else None
+        )
         data: Dict[str, Any] = {
             "job_id": job.job_id,
             "query": job.query,
-            "resume_profile": job.resume_profile,
+            "resume_profile": public_profile,
             "status": job.status,
             "target_limit": job.target_limit,
             "window_days": job.window_days,
@@ -69,6 +75,7 @@ def _serialize_job(job: ScrapeJob, *, include_results: bool = True) -> Dict[str,
             "result_count": len(job.results),
             "total_raw": job.total_raw,
             "filtered_old": job.filtered_old,
+            "llm_meta": job.llm_meta,
             "elapsed_seconds": elapsed,
             "active_platform": job.active_platform,
             "platforms_total": len(platforms),
@@ -123,7 +130,7 @@ async def upload_resume(file: UploadFile = File(...)) -> Dict[str, Any]:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from None
 
-    profile_dict = asdict(profile)
+    profile_dict = enrich_resume_profile_with_llm(asdict(profile))
     job_id = uuid.uuid4().hex[:12]
     job = ScrapeJob(
         job_id=job_id,
@@ -143,7 +150,7 @@ async def upload_resume(file: UploadFile = File(...)) -> Dict[str, Any]:
     return {
         "job_id": job_id,
         "status": job.status,
-        "resume_profile": profile_dict,
+        "resume_profile": {k: v for k, v in profile_dict.items() if k != "raw_text"},
     }
 
 
@@ -179,6 +186,8 @@ def export_results(job_id: str, format: str = Query("json")) -> Response:
                 "index",
                 "platform_label",
                 "match_score",
+                "llm_verdict",
+                "llm_reason",
                 "matched_skills",
                 "title",
                 "url",
@@ -194,6 +203,8 @@ def export_results(job_id: str, format: str = Query("json")) -> Response:
                     "index": row.get("index"),
                     "platform_label": row.get("platform_label"),
                     "match_score": row.get("match_score", 0),
+                    "llm_verdict": row.get("llm_verdict") or "",
+                    "llm_reason": row.get("llm_reason") or "",
                     "matched_skills": ", ".join(row.get("matched_skills") or []),
                     "title": row.get("title"),
                     "url": row.get("url"),
@@ -305,6 +316,7 @@ def cron_digest(
 
 @app.get("/api/health")
 def health() -> Dict[str, Any]:
+    llm_cfg = detect_llm_config()
     return {
         "status": "ok",
         "engine": "Panniantong/Agent-Reach",
@@ -312,4 +324,7 @@ def health() -> Dict[str, Any]:
         "db_path": str(get_sqlite_path()),
         "telegram_configured": bool((os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()),
         "telegram_public": os.environ.get("RESTRICT_TELEGRAM_USERS", "").strip().lower() != "true",
+        "llm_configured": llm_cfg is not None,
+        "llm_provider": llm_cfg["provider"] if llm_cfg else None,
+        "llm_model": llm_cfg["model"] if llm_cfg else None,
     }

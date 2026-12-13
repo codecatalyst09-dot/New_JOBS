@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 
 import requests
 
+from app.llm_matcher import enrich_resume_profile_with_llm  # noqa: E402
 from app.resume_parser import parse_resume_pdf
 from app.scraper import ScrapeJob, TARGET_RESULTS, run_scrape_job
 from app.storage import (
@@ -158,6 +159,8 @@ def build_results_csv(results: List[Dict[str, Any]]) -> bytes:
             "rank",
             "platform",
             "match_score",
+            "llm_verdict",
+            "llm_reason",
             "matched_skills",
             "title",
             "url",
@@ -172,6 +175,8 @@ def build_results_csv(results: List[Dict[str, Any]]) -> bytes:
                 "rank": idx,
                 "platform": row.get("platform_label") or row.get("platform") or "",
                 "match_score": row.get("match_score", 0),
+                "llm_verdict": row.get("llm_verdict") or "",
+                "llm_reason": row.get("llm_reason") or "",
                 "matched_skills": ", ".join(row.get("matched_skills") or []),
                 "title": row.get("title") or "",
                 "url": row.get("url") or "",
@@ -188,6 +193,7 @@ def format_profile_summary(
     header: str,
     *,
     platforms: Optional[List[Dict[str, Any]]] = None,
+    llm_meta: Optional[Dict[str, Any]] = None,
     include_alert_note: bool = True,
 ) -> str:
     skills_list = profile.get("skills", [])[:10]
@@ -196,6 +202,7 @@ def format_profile_summary(
     exp = html.escape(str(profile.get("experience_display") or "0 yrs"))
     level = html.escape(str(profile.get("experience_level") or ""))
     fname = html.escape(str(profile.get("filename") or "resume.pdf"))
+    llm_summary = str(profile.get("llm_summary") or "").strip()
 
     lines = [
         f"<b>✨ {html.escape(header)}</b>",
@@ -204,9 +211,17 @@ def format_profile_summary(
         f"💼 <b>Experience:</b> <b>{exp}</b> <i>({level})</i>",
         f"🎯 <b>Roles:</b> {html.escape(roles)}",
         f"🛠 <b>Top Skills:</b> {skills_chips}",
-        "━━━━━━━━━━━━━━━━━━━━",
-        f"🔎 <b>{total_found} Active Jobs Found</b> <i>(Past 7 days)</i>",
     ]
+    if llm_summary:
+        lines.append(f"🧠 <b>AI Resume Read:</b> <i>{html.escape(llm_summary)}</i>")
+    lines.append("━━━━━━━━━━━━━━━━━━━━")
+    if llm_meta and llm_meta.get("used"):
+        rejected = int(llm_meta.get("rejected") or 0)
+        lines.append(
+            f"🤖 <b>{total_found} Good-Fit Jobs Kept</b> <i>({rejected} mismatched roles filtered out by AI)</i>"
+        )
+    else:
+        lines.append(f"🔎 <b>{total_found} Active Jobs Found</b> <i>(Past 7 days)</i>")
     if platforms:
         counts = [
             f"{html.escape(str(p.get('label') or p.get('platform')))} ({p.get('count', 0)})"
@@ -227,7 +242,7 @@ def format_top_10_message(results: List[Dict[str, Any]], *, heading: str = "Top 
     top = results[:10]
     lines = [
         f"<b>🏆 {html.escape(heading)}</b>",
-        "<i>Ranked by skill &amp; experience fit (0–100)</i>\n",
+        "<i>Ranked by AI resume fit &amp; skills (0–100)</i>\n",
     ]
     for idx, item in enumerate(top, start=1):
         title = html.escape((item.get("title") or "Job Opening")[:105])
@@ -237,13 +252,15 @@ def format_top_10_message(results: List[Dict[str, Any]], *, heading: str = "Top 
         dot = "🟢" if score >= 80 else ("🟡" if score >= 55 else "⚪")
         pub = html.escape(str(item.get("published_at") or "")[:10])
         matched = item.get("matched_skills") or []
-        skill_chips = ", ".join(f"<code>{html.escape(s)}</code>" for s in matched[:6])
+        skill_chips = ", ".join(f"<code>{html.escape(s)}</code>" for s in matched[:5])
         skills_line = f"\n     <i>Matched:</i> {skill_chips}" if skill_chips else ""
+        llm_reason = str(item.get("llm_reason") or "").strip()
+        reason_line = f"\n     💡 <i>{html.escape(llm_reason)}</i>" if llm_reason else ""
         date_part = f" · 📅 {pub}" if pub else ""
         link_line = f'<a href="{url}"><b>{title}</b></a>' if url else f"<b>{title}</b>"
         lines.append(
             f"<b>{idx:02d}.</b> {link_line}\n"
-            f"     {dot} <b>{score}/100</b> · {platform}{date_part}{skills_line}"
+            f"     {dot} <b>{score}/100</b> · {platform}{date_part}{skills_line}{reason_line}"
         )
     return "\n\n".join(lines)
 
@@ -268,6 +285,7 @@ def _execute_scrape_for_profile(profile: Dict[str, Any]) -> ScrapeJob:
         "result_count": len(job.results),
         "total_raw": job.total_raw,
         "filtered_old": job.filtered_old,
+        "llm_meta": job.llm_meta,
         "elapsed_seconds": round((job.finished_at or time.time()) - job.created_at, 2),
         "platforms": [asdict(p) for p in job.platforms.values()],
         "results": list(job.results),
@@ -293,6 +311,7 @@ def _deliver_results_to_chat(
     results: List[Dict[str, Any]],
     *,
     platforms: Optional[List[Dict[str, Any]]] = None,
+    llm_meta: Optional[Dict[str, Any]] = None,
     summary_header: str,
     top_heading: str,
     csv_prefix: str = "matching-jobs",
@@ -305,15 +324,23 @@ def _deliver_results_to_chat(
             len(results),
             summary_header,
             platforms=platforms,
+            llm_meta=llm_meta,
             include_alert_note=include_alert_note,
         ),
     )
     if not results:
-        tg_send_message(
-            chat_id,
-            "No new active job openings found in the past 7 days right now. "
-            "Your resume is saved and I will alert you at 10:00 AM & 10:00 PM IST starting tomorrow.",
-        )
+        if llm_meta and llm_meta.get("used"):
+            msg_empty = (
+                f"AI reviewed {llm_meta.get('evaluated', 0)} active postings from the past 7 days against your full resume "
+                "and filtered all of them out as weak fits (wrong seniority or unrelated stack).\n"
+                "Your resume is saved — I will alert you at 10:00 AM & 10:00 PM IST when a strong match appears."
+            )
+        else:
+            msg_empty = (
+                "No new active job openings found in the past 7 days right now. "
+                "Your resume is saved and I will alert you at 10:00 AM & 10:00 PM IST starting tomorrow."
+            )
+        tg_send_message(chat_id, msg_empty)
         return
 
     tg_send_message(chat_id, format_top_10_message(results, heading=top_heading))
@@ -380,7 +407,7 @@ def handle_telegram_update(update: Dict[str, Any]) -> Dict[str, Any]:
         try:
             pdf_bytes = tg_download_file(doc["file_id"])
             stage = "parsing PDF"
-            profile = asdict(parse_resume_pdf(pdf_bytes, fname))
+            profile = enrich_resume_profile_with_llm(asdict(parse_resume_pdf(pdf_bytes, fname)))
             upsert_subscriber_resume(int(chat_id), int(user_id), username, profile)
             stage = "scraping job portals"
             job = _execute_scrape_for_profile(profile)
@@ -393,8 +420,9 @@ def handle_telegram_update(update: Dict[str, Any]) -> Dict[str, Any]:
                 profile,
                 job.results,
                 platforms=[asdict(p) for p in job.platforms.values()],
+                llm_meta=job.llm_meta,
                 summary_header="Resume Profile Analyzed",
-                top_heading="Top 10 Active Job Matches (Past 7 Days)",
+                top_heading="Top 10 Good-Fit Jobs (Past 7 Days)",
             )
         except Exception as exc:
             tg_delete_message(int(chat_id), loader_id)
@@ -472,8 +500,9 @@ def handle_telegram_update(update: Dict[str, Any]) -> Dict[str, Any]:
                 profile,
                 job.results,
                 platforms=[asdict(p) for p in job.platforms.values()],
+                llm_meta=job.llm_meta,
                 summary_header="Latest Active Job Search",
-                top_heading="Top 10 Active Job Matches (Past 7 Days)",
+                top_heading="Top 10 Good-Fit Jobs (Past 7 Days)",
                 include_alert_note=False,
             )
         except Exception as exc:
@@ -518,8 +547,9 @@ def run_ist_digest(slot: str = "scheduled") -> Dict[str, Any]:
                     profile,
                     new_results,
                     platforms=[asdict(p) for p in job.platforms.values()],
+                    llm_meta=job.llm_meta,
                     summary_header=f"IST Job Digest ({now_ist})",
-                    top_heading=f"Top {min(10, len(new_results))} New Active Jobs",
+                    top_heading=f"Top {min(10, len(new_results))} New Good-Fit Jobs",
                     csv_prefix=f"ist-digest-{slot}",
                     include_alert_note=False,
                 )

@@ -29,6 +29,8 @@ from agent_reach.runtime.dispatch import run_action  # noqa: E402
 from agent_reach.runtime.manage import is_added  # noqa: E402
 from agent_reach.utils.url import host_matches  # noqa: E402
 
+from app.llm_matcher import evaluate_jobs_with_llm, llm_enabled  # noqa: E402
+
 TARGET_RESULTS = 500
 WINDOW_DAYS = 7
 WINDOW_HOURS = WINDOW_DAYS * 24  # 168 hours (1 week)
@@ -127,6 +129,7 @@ class ScrapeJob:
     finished_at: Optional[float] = None
     total_raw: int = 0
     filtered_old: int = 0
+    llm_meta: Dict[str, Any] = field(default_factory=dict)
     results: List[Dict[str, Any]] = field(default_factory=list)
     platforms: Dict[str, PlatformReport] = field(default_factory=dict)
     active_platform: str = "Parsing resume & initializing..."
@@ -488,6 +491,10 @@ def _build_job_queries(
     if not resume_profile:
         return [f"{base_query} hiring job"]
 
+    llm_queries = [str(q).strip() for q in (resume_profile.get("llm_search_queries") or []) if str(q).strip()]
+    if llm_queries:
+        return llm_queries[:4]
+
     skills = [s.split(" / ")[0] for s in resume_profile.get("skills", [])]
     roles = resume_profile.get("role_hints") or []
     cand_years = float(resume_profile.get("total_years") or 0.0)
@@ -733,6 +740,27 @@ def run_scrape_job(job: ScrapeJob) -> None:
         job.results.sort(key=_sort_key, reverse=True)
         for idx, item in enumerate(job.results, start=1):
             item["index"] = idx
+        candidate_snapshot = list(job.results)
+        resume_snapshot = dict(job.resume_profile) if job.resume_profile else None
+        if llm_enabled() and resume_snapshot and candidate_snapshot:
+            job.active_platform = "AI Evaluating Resume Fit"
+
+    if llm_enabled() and resume_snapshot and candidate_snapshot:
+        good_jobs, meta = evaluate_jobs_with_llm(resume_snapshot, candidate_snapshot)
+        with job._lock:
+            job.llm_meta = meta
+            if meta.get("used"):
+                job.results = good_jobs
+                kept_counts: Dict[str, int] = {}
+                for item in good_jobs:
+                    p = item.get("platform") or ""
+                    kept_counts[p] = kept_counts.get(p, 0) + 1
+                for key, rep in job.platforms.items():
+                    rep.count = kept_counts.get(key, 0)
+                    if rep.count == 0 and rep.status == "ok":
+                        rep.status = "empty"
+
+    with job._lock:
         job.status = "done"
         job.finished_at = time.time()
         job.active_platform = "Completed"

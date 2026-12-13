@@ -298,6 +298,9 @@
           const scoreBadge = item.match_score > 0
             ? `<span class="result-num">Score ${Math.min(100, item.match_score)}/100</span>`
             : "";
+          const llmReasonHtml = item.llm_reason
+            ? `<p class="llm-reason"><strong>Why it fits:</strong> ${escapeHtml(item.llm_reason)}</p>`
+            : "";
           const matchedHtml = matched.length
             ? `<div class="matched-skills-line"><span>Matches:</span>${matched
                 .map((s) => `<span class="matched-skill-tag">${escapeHtml(s)}</span>`)
@@ -322,6 +325,7 @@
               </div>
               ${titleNode}
               ${urlNode}
+              ${llmReasonHtml}
               ${safeSnippet}
               ${matchedHtml}
             </article>
@@ -512,8 +516,11 @@
         const contributing = platformsMeta.filter((p) => p.count > 0).length;
         const days = data.window_days || 7;
         const dropped = data.filtered_old ? ` · ${data.filtered_old} closed/older items excluded` : "";
+        const llmInfo = (data.llm_meta && data.llm_meta.used)
+          ? ` · AI filtered (${data.llm_meta.rejected} weak fits hidden)`
+          : "";
         titleEl.textContent = `Active Job Matches for “${data.query}”`;
-        subtitleEl.textContent = `${allResults.length} active job openings from the past ${days} days across ${contributing} platforms in ${data.elapsed_seconds}s (batch cap ${data.target_limit}${dropped}).`;
+        subtitleEl.textContent = `${allResults.length} active job openings from the past ${days} days across ${contributing} platforms in ${data.elapsed_seconds}s${llmInfo} (batch cap ${data.target_limit}${dropped}).`;
 
         renderPlatformTabs();
         renderCoverage();

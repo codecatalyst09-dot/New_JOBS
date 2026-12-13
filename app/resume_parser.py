@@ -137,6 +137,9 @@ class ResumeProfile:
     role_hints: List[str] = field(default_factory=list)
     search_query: str = ""
     raw_char_count: int = 0
+    raw_text: str = ""
+    llm_summary: str = ""
+    llm_search_queries: List[str] = field(default_factory=list)
 
 
 def extract_pdf_text(pdf_bytes: bytes) -> str:
@@ -380,4 +383,5 @@ def parse_resume_pdf(pdf_bytes: bytes, filename: str) -> ResumeProfile:
         role_hints=role_hints,
         search_query=search_query,
         raw_char_count=len(text),
+        raw_text=text[:8000],
     )

@@ -300,6 +300,16 @@ input {
   font-weight: 500;
 }
 
+.llm-reason {
+  margin: 6px 0 8px;
+  padding: 8px 11px;
+  border-left: 3px solid var(--accent);
+  background: var(--accent-tint);
+  border-radius: 0 6px 6px 0;
+  font-size: 13px;
+  color: var(--ink-primary);
+}
+
 .search-btn {
   display: inline-flex;
   align-items: center;
